@@ -15,16 +15,47 @@
     .btn-stop { background: #dc3545; color: white; width: 100%; margin-top: 15px; font-size: 18px; padding: 15px; }
     .btn-random { background: #17a2b8; color: white; width: 100%; margin-top: 10px; font-size: 16px; }
 
-    .motion-box { margin-top: 12px; background: #2a2a2a; padding: 12px; border-radius: 12px; }
-    .motion-controls { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
-    .btn-motion { background: #6f42c1; color: white; font-size: 15px; }
+    .motion-box { margin-top: 12px; background: #2a2a2a; padding: 14px; border-radius: 12px; }
+    .motion-top-row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+    .btn-motion {
+      background: #6f42c1;
+      color: white;
+      font-size: 14px;
+      padding: 12px 14px;
+      white-space: nowrap;
+    }
     .btn-motion.active {
       background: #28a745 !important;
       border: 2px solid #5cdb95;
       box-shadow: 0 0 12px rgba(40, 167, 69, 0.7);
     }
-    .btn-motion-off { background: #495057; color: white; font-size: 14px; }
-    .motion-info { margin-top: 8px; font-size: 12px; color: #bbb; }
+    .sens-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 0 4px;
+    }
+    .sens-label {
+      font-size: 12px;
+      color: #ddd;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+    input[type=range].sens-slider {
+      margin: 6px 0 2px 0;
+      height: 12px;
+    }
+    input[type=range].sens-slider::-webkit-slider-thumb {
+      width: 28px;
+      height: 28px;
+      background: #9b6bff;
+    }
+    .motion-info { margin-top: 10px; font-size: 12px; color: #bbb; }
     
     .btn-random.active {
       background: #117a8b;
@@ -101,9 +132,12 @@
   </div>
 
   <div class="motion-box">
-    <div class="motion-controls">
-      <button class="btn-motion" id="btn-motion" onclick="activarMoviment()">📱 Ritme Moviment</button>
-      <button class="btn-motion-off" id="btn-motion-off" onclick="tancarMoviment(true)">✖ Tancar</button>
+    <div class="motion-top-row">
+      <button class="btn-motion" id="btn-motion" onclick="activarMoviment()">📱 Moviment</button>
+      <div class="sens-wrap">
+        <label for="sens-slider" class="sens-label">Sensibilitat: <b id="sens-val">8</b></label>
+        <input type="range" id="sens-slider" class="sens-slider" min="1" max="10" value="8" oninput="actualitzarSensibilitat(this.value)">
+      </div>
     </div>
     <div class="motion-info">Intensitat moviment: <span id="motion-val">0</span> / 255</div>
   </div>
@@ -124,6 +158,7 @@
   let darrerValorMoviment = -1;
   let velocitatSuavitzada = 0;
   let enviamentEnCurs = false;
+  let nivellSensibilitat = 8; // 1 (molt sensible) a 10 (poc sensible)
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js');
@@ -151,6 +186,11 @@
     velocitatSuavitzada = 0;
     document.getElementById('btn-motion').classList.remove('active');
     document.getElementById('motion-val').innerText = '0';
+  }
+
+  function actualitzarSensibilitat(val) {
+    nivellSensibilitat = parseInt(val, 10);
+    document.getElementById('sens-val').innerText = nivellSensibilitat;
   }
 
   async function connectarBLE() {
@@ -252,7 +292,6 @@
       return;
     }
 
-    // Permís necessari en alguns navegadors moderns (p. ex. iOS / alguns Android)
     if (typeof DeviceMotionEvent.requestPermission === 'function') {
       try {
         const perm = await DeviceMotionEvent.requestPermission();
@@ -274,23 +313,12 @@
     mostrarEstat("MODE MOVIMENT ACTIU: mou el telèfon per regular el motor");
   }
 
-  function tancarMoviment(aturarMotor = true) {
-    aturarListenerMoviment();
-    if (aturarMotor && caracteristicaBLE) {
-      enviarComanda(0, true);
-      mostrarEstat("Mode moviment tancat (motor a 0).");
-    } else {
-      mostrarEstat("Mode moviment tancat.");
-    }
-  }
-
   function processarMoviment(event) {
     if (!modeMovimentActiu || !caracteristicaBLE) return;
 
     const ara = Date.now();
-    if (ara - darrerEnviamentMoviment < 90) return; // ~11 vegades/segon màxim
+    if (ara - darrerEnviamentMoviment < 90) return;
 
-    // Fem servir acceleration (sense gravetat) si està disponible; sinó accelerationIncludingGravity
     let ax = 0, ay = 0, az = 0;
     let magnitud = 0;
 
@@ -303,18 +331,15 @@
       ax = event.accelerationIncludingGravity.x || 0;
       ay = event.accelerationIncludingGravity.y || 0;
       az = event.accelerationIncludingGravity.z || 0;
-      // Restem ~9.81 m/s² aproximats de la gravetat estàtica
       magnitud = Math.abs(Math.sqrt(ax * ax + ay * ay + az * az) - 9.81);
     }
 
-    // Llindar de repòs per evitar vibracions residuals quan el mòbil està quiet
-    const llindarRepòs = 0.6;
+    const llindarRepòs = 0.5;
     const movimentNet = Math.max(0, magnitud - llindarRepòs);
 
-    // Escala: ~12 m/s² de moviment fort -> PWM 255 (ajusta el divisor si vols més o menys sensibilitat)
-    const objectiuPWM = Math.min(255, Math.round((movimentNet / 12.0) * 255));
+    const divisorSensibilitat = 2.5 * nivellSensibilitat;
+    const objectiuPWM = Math.min(255, Math.round((movimentNet / divisorSensibilitat) * 255));
 
-    // Suavitzat per evitar canvis massa bruscos
     velocitatSuavitzada = Math.round(velocitatSuavitzada * 0.45 + objectiuPWM * 0.55);
 
     document.getElementById('motion-val').innerText = velocitatSuavitzada;
