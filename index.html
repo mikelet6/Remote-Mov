@@ -11,8 +11,7 @@
     .card { background: #1e1e1e; padding: 20px; border-radius: 16px; display: inline-block; width: 95%; max-width: 450px; box-shadow: 0 6px 15px rgba(0,0,0,0.6); box-sizing: border-box; }
     
     button { font-size: 15px; padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: all 0.2s ease; }
-    .btn-connect { background: #007bff; color: white; width: 100%; margin-bottom: 10px; font-size: 16px; }
-    .btn-reconnect { background: #20c997; color: #121212; width: 100%; margin-bottom: 12px; font-size: 14px; display: none; }
+    .btn-connect { background: #007bff; color: white; width: 100%; margin-bottom: 12px; font-size: 16px; }
     .btn-stop { background: #dc3545; color: white; width: 100%; margin-top: 15px; font-size: 18px; padding: 15px; }
     .btn-random { background: #17a2b8; color: white; width: 100%; margin-top: 10px; font-size: 16px; }
 
@@ -103,7 +102,7 @@
       color: #ffffff;
     }
 
-    #status { margin-top: 10px; padding: 10px; border-radius: 8px; background: #333; font-size: 13px; word-break: break-word; }
+    #status { margin-top: 15px; padding: 10px; border-radius: 8px; background: #333; font-size: 13px; word-break: break-word; }
   </style>
 </head>
 <body>
@@ -111,7 +110,6 @@
 <div class="card">
   <h2>Control Motor ESP32</h2>
   <button class="btn-connect" onclick="connectarBLE()">1. Triar i Connectar Dispositiu</button>
-  <button class="btn-reconnect" id="btn-reconnect" onclick="connectarBLE()">↻ Tornar a connectar a <span id="last-device-name"></span></button>
   
   <div id="status">Estat: Desconnectat.</div>
   
@@ -151,8 +149,6 @@
 <script>
   const SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
   const CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
-  const STORAGE_KEY_LAST_DEVICE = "ble_ultim_dispositiu";
-
   let caracteristicaBLE;
   let dispositiuActual;
 
@@ -162,25 +158,10 @@
   let darrerValorMoviment = -1;
   let velocitatSuavitzada = 0;
   let enviamentEnCurs = false;
-  let nivellSensibilitat = 8;
+  let nivellSensibilitat = 8; // 1 (molt sensible) a 10 (poc sensible)
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js');
-  }
-
-  function actualitzarBotoUltimDispositiu(mostrarSiDesconnectat = true) {
-    const ultimNom = localStorage.getItem(STORAGE_KEY_LAST_DEVICE);
-    const btnReconnect = document.getElementById('btn-reconnect');
-    const spanNom = document.getElementById('last-device-name');
-
-    const estaConnectat = Boolean(dispositiuActual && dispositiuActual.gatt && dispositiuActual.gatt.connected && caracteristicaBLE);
-
-    if (ultimNom && mostrarSiDesconnectat && !estaConnectat) {
-      spanNom.innerText = ultimNom;
-      btnReconnect.style.display = 'block';
-    } else {
-      btnReconnect.style.display = 'none';
-    }
   }
 
   function mostrarEstat(text, esError = false) {
@@ -231,7 +212,6 @@
 
       dispositiuActual = device;
       const nomDispositiu = device.name || "Mòdul sense nom";
-      localStorage.setItem(STORAGE_KEY_LAST_DEVICE, nomDispositiu);
 
       mostrarEstat("Connectant a '" + nomDispositiu + "'...");
       
@@ -240,7 +220,6 @@
         mostrarEstat("Desconnectat de '" + nomDispositiu + "'", true);
         netejarSeleccioVisual();
         caracteristicaBLE = null;
-        actualitzarBotoUltimDispositiu(true);
       });
 
       const server = await device.gatt.connect();
@@ -249,34 +228,11 @@
 
       aturarListenerMoviment();
       netejarSeleccioVisual();
-      actualitzarBotoUltimDispositiu(false);
       mostrarEstat("CONNECTAT A: " + nomDispositiu);
     } catch (error) {
-      actualitzarBotoUltimDispositiu(true);
       mostrarEstat("Error o cancel·lat: " + error.message, true);
     }
   }
-
-  // En encendre la pantalla o tornar a l'app, comprova si la connexió s'ha perdut
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      const estaConnectat = Boolean(dispositiuActual && dispositiuActual.gatt && dispositiuActual.gatt.connected && caracteristicaBLE);
-      if (!estaConnectat) {
-        aturarListenerMoviment();
-        netejarSeleccioVisual();
-        caracteristicaBLE = null;
-        const ultimNom = localStorage.getItem(STORAGE_KEY_LAST_DEVICE);
-        if (ultimNom) {
-          mostrarEstat("Pantalla reactivada: cal tornar a connectar a '" + ultimNom + "'.", true);
-        }
-        actualitzarBotoUltimDispositiu(true);
-      }
-    }
-  });
-
-  window.addEventListener('DOMContentLoaded', () => {
-    actualitzarBotoUltimDispositiu(true);
-  });
 
   async function enviarComanda(valor, silenciosSiNoConnectat = false) {
     if (!caracteristicaBLE) {
